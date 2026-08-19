@@ -1,9 +1,15 @@
 import { createAsyncThunk, createSlice, type PayloadAction } from "@reduxjs/toolkit";
-import type { DirectoryUser, RevealedEmail } from "@/types/user";
+import type { RevealedEmail } from "@/types/user";
 
+/**
+ * The directory listing itself is no longer fetched into Redux: the
+ * `/users` Server Component fetches it directly before the page renders
+ * (see `getMaskedDirectoryUsers` in `src/lib/reqres.ts`) and passes the
+ * result down as props. This slice only holds client-only interaction
+ * state — which users currently have their real email revealed — since
+ * that's genuinely per-session UI state with no server equivalent.
+ */
 interface UsersState {
-  items: DirectoryUser[];
-  status: "idle" | "loading" | "succeeded" | "failed";
   error: string | null;
   /** Plaintext emails fetched on demand via `/api/users/:id/email`, keyed by user id. */
   revealedEmails: Record<number, string>;
@@ -14,8 +20,6 @@ interface UsersState {
 }
 
 const initialState: UsersState = {
-  items: [],
-  status: "idle",
   error: null,
   revealedEmails: {},
   revealingIds: [],
@@ -23,35 +27,14 @@ const initialState: UsersState = {
 };
 
 /**
- * Fetches the directory from our own `/api/users` Route Handler.
- *
- * Note this calls *our* backend, not reqres.in directly: the pagination
- * traversal and the "G"/"W" filtering rule already happened server-side
- * (see `src/lib/reqres.ts`), so this thunk holds no business logic itself.
- * Emails in this payload are masked — see `revealEmail` below for how the
- * plaintext value is fetched.
- */
-export const fetchUsers = createAsyncThunk<DirectoryUser[]>(
-  "users/fetchUsers",
-  async () => {
-    const res = await fetch("/api/users");
-    if (!res.ok) {
-      throw new Error(`Failed to load users (${res.status})`);
-    }
-    const body = (await res.json()) as { users: DirectoryUser[] };
-    return body.users;
-  }
-);
-
-/**
  * Fetches the plaintext email for a single user from our own
  * `/api/users/:id/email` Route Handler.
  *
  * This is a separate, on-demand request per user id — the real address
- * never arrives as part of `fetchUsers`. The Route Handler re-verifies the
- * session and re-fetches the user from reqres.in server-side, so the
- * plaintext value only reaches the browser once someone explicitly asks
- * for this specific user's email.
+ * never arrives as part of the server-rendered (masked) directory listing.
+ * The Route Handler re-verifies the session and re-fetches the user from
+ * reqres.in server-side, so the plaintext value only reaches the browser
+ * once someone explicitly asks for this specific user's email.
  */
 export const revealEmail = createAsyncThunk<
   { userId: number; email: string },
@@ -79,18 +62,6 @@ const usersSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      .addCase(fetchUsers.pending, (state) => {
-        state.status = "loading";
-        state.error = null;
-      })
-      .addCase(fetchUsers.fulfilled, (state, action) => {
-        state.status = "succeeded";
-        state.items = action.payload;
-      })
-      .addCase(fetchUsers.rejected, (state, action) => {
-        state.status = "failed";
-        state.error = action.error.message ?? "Unknown error";
-      })
       .addCase(revealEmail.pending, (state, action) => {
         state.revealingIds.push(action.meta.arg);
       })

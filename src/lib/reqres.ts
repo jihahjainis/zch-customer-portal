@@ -1,6 +1,7 @@
 import "server-only";
 
-import type { ReqResUser, ReqResUsersResponse } from "@/types/user";
+import type { DirectoryUser, ReqResUser, ReqResUsersResponse } from "@/types/user";
+import { maskEmail } from "@/lib/email";
 
 /**
  * Server-only data layer for the reqres.in directory.
@@ -8,9 +9,13 @@ import type { ReqResUser, ReqResUsersResponse } from "@/types/user";
  * `import "server-only"` above makes it a *build error* to import this
  * module from a Client Component, which is how we satisfy the "all
  * business logic needs to be hidden from the browser" requirement: the
- * pagination traversal, the filtering rule, and even the upstream API key
- * never reach the client JS bundle. The browser only ever talks to our own
- * `/api/users` route, which returns the already-filtered result.
+ * pagination traversal, the filtering rule, the email masking, and even the
+ * upstream API key never reach the client JS bundle.
+ *
+ * `getMaskedDirectoryUsers` below is called directly from the `/users`
+ * Server Component so the directory is fetched *before* the page is
+ * rendered — no client-side round trip, no loading flash. `/api/users`
+ * exposes the same result over HTTP for any future client-driven refresh.
  */
 
 const REQRES_USERS_URL = "https://reqres.in/api/users";
@@ -113,4 +118,16 @@ export function matchesDirectoryFilter(user: ReqResUser): boolean {
 export async function getFilteredDirectoryUsers(): Promise<ReqResUser[]> {
   const users = await getAllReqResUsers();
   return users.filter(matchesDirectoryFilter);
+}
+
+/**
+ * The filtered directory, with each user's email masked — this is the safe,
+ * ready-to-render shape both the `/users` Server Component and the
+ * `/api/users` Route Handler serve to the client. See `getReqResUserById`
+ * for how the plaintext email is fetched back, one user at a time, on
+ * demand.
+ */
+export async function getMaskedDirectoryUsers(): Promise<DirectoryUser[]> {
+  const users = await getFilteredDirectoryUsers();
+  return users.map((user) => ({ ...user, email: maskEmail(user.email) }));
 }

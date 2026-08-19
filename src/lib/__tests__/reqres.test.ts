@@ -3,6 +3,7 @@ import type { ReqResUser, ReqResUsersResponse } from "@/types/user";
 import {
   getAllReqResUsers,
   getFilteredDirectoryUsers,
+  getMaskedDirectoryUsers,
   getReqResUserById,
   matchesDirectoryFilter,
 } from "@/lib/reqres";
@@ -125,6 +126,35 @@ describe("getAllReqResUsers / getFilteredDirectoryUsers", () => {
     const filtered = await getFilteredDirectoryUsers();
 
     expect(filtered.map((u) => u.id)).toEqual([1, 3]);
+  });
+});
+
+describe("getMaskedDirectoryUsers", () => {
+  beforeEach(() => {
+    process.env.REQRES_API_KEY = "test-key";
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete process.env.REQRES_API_KEY;
+  });
+
+  it("filters the directory and masks every remaining email", async () => {
+    const page1 = makePage(1, 1, [
+      makeUser({ id: 1, email: "gary.smith@reqres.in", first_name: "Gary", last_name: "Smith" }),
+      makeUser({ id: 2, email: "ann.lee@reqres.in", first_name: "Ann", last_name: "Lee" }),
+    ]);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify(page1), { status: 200 }))
+    );
+
+    const users = await getMaskedDirectoryUsers();
+
+    expect(users).toEqual([
+      expect.objectContaining({ id: 1, email: "••••••••••@reqres.in" }),
+    ]);
   });
 });
 
