@@ -3,6 +3,7 @@ import type { ReqResUser, ReqResUsersResponse } from "@/types/user";
 import {
   getAllReqResUsers,
   getFilteredDirectoryUsers,
+  getReqResUserById,
   matchesDirectoryFilter,
 } from "@/lib/reqres";
 
@@ -124,5 +125,63 @@ describe("getAllReqResUsers / getFilteredDirectoryUsers", () => {
     const filtered = await getFilteredDirectoryUsers();
 
     expect(filtered.map((u) => u.id)).toEqual([1, 3]);
+  });
+});
+
+describe("getReqResUserById", () => {
+  beforeEach(() => {
+    process.env.REQRES_API_KEY = "test-key";
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete process.env.REQRES_API_KEY;
+  });
+
+  it("returns the user on success", async () => {
+    const user = makeUser({ id: 7, email: "george.bluth@reqres.in" });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ data: user }), { status: 200 }))
+    );
+
+    await expect(getReqResUserById(7)).resolves.toEqual(user);
+  });
+
+  it("requests the single-user endpoint with the API key header, without caching", async () => {
+    const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
+      async () =>
+        new Response(JSON.stringify({ data: makeUser({ id: 7 }) }), {
+          status: 200,
+        })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await getReqResUserById(7);
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("https://reqres.in/api/users/7");
+    expect(init?.headers).toMatchObject({ "x-api-key": "test-key" });
+    expect(init?.cache).toBe("no-store");
+  });
+
+  it("returns null for a 404", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("not found", { status: 404 }))
+    );
+
+    await expect(getReqResUserById(999)).resolves.toBeNull();
+  });
+
+  it("throws a descriptive error on another non-OK response", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("nope", { status: 500 }))
+    );
+
+    await expect(getReqResUserById(7)).rejects.toThrow(
+      /reqres\.in request failed for user 7/
+    );
   });
 });

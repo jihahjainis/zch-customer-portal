@@ -44,6 +44,42 @@ async function fetchUsersPage(page: number): Promise<ReqResUsersResponse> {
 }
 
 /**
+ * Fetches a single user, by id, directly from reqres.in.
+ *
+ * This is the server-side half of the email-reveal flow: `/api/users`
+ * never sends a plaintext email to the browser (see `maskEmail` in
+ * `src/lib/email.ts`), so when someone clicks "Show email" the client
+ * makes a separate request to our own `/api/users/[id]/email` route,
+ * which calls this function to go get the real address — the plaintext
+ * value only ever exists on the server and in that one response.
+ *
+ * Returns `null` for an id reqres.in doesn't recognize (404) rather than
+ * throwing, since that's an expected, non-exceptional outcome here.
+ */
+export async function getReqResUserById(id: number): Promise<ReqResUser | null> {
+  const res = await fetch(`${REQRES_USERS_URL}/${id}`, {
+    headers: apiKeyHeaders(),
+    // Always go fetch the current value — this is an explicit, low-volume
+    // "reveal" action, not the bulk directory listing, so there's no
+    // caching benefit worth trading staleness for.
+    cache: "no-store",
+  });
+
+  if (res.status === 404) {
+    return null;
+  }
+
+  if (!res.ok) {
+    throw new Error(
+      `reqres.in request failed for user ${id}: ${res.status} ${res.statusText}`
+    );
+  }
+
+  const body = (await res.json()) as { data: ReqResUser };
+  return body.data;
+}
+
+/**
  * Traverses every page of the paginated reqres.in `/api/users` endpoint and
  * returns the combined list of users.
  */
